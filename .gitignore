@@ -53,3 +53,7 @@ data.db-wal
 
 # Şirket ve Özlük Belgeleri: yüklenen dosyalar (yalnız sunucuda durur)
 /data/belgeler/
+# Şirket Araçları: bakım faturaları (yalnız sunucuda durur)
+/data/arac-bakim/
+# Önemli Postalar: şifre çözme anahtarı (yalnız sunucuda durur, kaybolursa şifreler yeniden girilir)
+/data/posta/

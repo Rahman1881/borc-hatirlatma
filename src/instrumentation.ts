@@ -20,4 +20,7 @@ export async function register() {
   // Yakıt Ofisi → RotaNet: seçilen filoların yakıt alımlarını 15 dakikada bir gönderir.
   const { startRotaNetScheduler } = await import("@/lib/rotanet");
   startRotaNetScheduler();
+  // Önemli Postalar: bağlı posta hesaplarını 5 dakikada bir okur (yalnız okuma).
+  const { startPostaScheduler } = await import("@/lib/posta/toplayici");
+  startPostaScheduler();
 }

@@ -1,7 +1,8 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, CreditCard, FolderOpen, Fuel, RadioTower, Smartphone, Sparkles, Users } from "lucide-react";
+import { ArrowRight, CreditCard, FolderOpen, Fuel, Mail, RadioTower, Smartphone, Sparkles, Users } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -58,7 +59,24 @@ const modules = [
   },
 ];
 
+// Önemli Postalar kartı yalnız yetkililere (ya da henüz yetkilisi yokken) görünür.
+const postaModulu = {
+  href: "/posta",
+  title: "Önemli Postalar",
+  description: "Patronun bütün posta hesaplarından önemli postalar: yapay zekâ özeti, yapılacaklar ve acil posta için Telegram bildirimi (yalnız okuma).",
+  icon: Mail,
+};
+
 export default function ModuleSelectPage() {
+  const [postaGorunur, setPostaGorunur] = useState(false);
+  useEffect(() => {
+    fetch("/api/posta/ben", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((b: { yetkili?: boolean; sahipsiz?: boolean } | null) => setPostaGorunur(Boolean(b && (b.yetkili || b.sahipsiz))))
+      .catch(() => {});
+  }, []);
+  const liste = postaGorunur ? [...modules, postaModulu] : modules;
+
   return (
     <div className="min-h-[calc(100vh-3rem)] flex items-center">
       <div className="w-full max-w-5xl mx-auto space-y-8">
@@ -70,7 +88,7 @@ export default function ModuleSelectPage() {
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-          {modules.map((module) => {
+          {liste.map((module) => {
             const Icon = module.icon;
             return (
               <Card key={module.href} className="transition-colors hover:border-primary/50">

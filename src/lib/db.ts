@@ -371,6 +371,65 @@ function initDb(db: Database.Database) {
       sent_at INTEGER NOT NULL
     );
 
+    -- Önemli Postalar: patronun posta hesapları (yalnız okunur). Şifre / Microsoft
+    -- yenileme anahtarı şifrelenmiş durur (anahtar dosyası data/posta/ altında).
+    CREATE TABLE IF NOT EXISTS posta_hesaplar (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ad TEXT NOT NULL DEFAULT '',            -- görünen ad, ör. "Patron Gmail"
+      adres TEXT NOT NULL,                    -- e-posta adresi
+      tur TEXT NOT NULL,                      -- imap | microsoft
+      host TEXT NOT NULL DEFAULT '',
+      port INTEGER NOT NULL DEFAULT 993,
+      kullanici TEXT NOT NULL DEFAULT '',
+      gizli TEXT NOT NULL DEFAULT '',         -- şifrelenmiş şifre ya da yenileme anahtarı
+      renk TEXT NOT NULL DEFAULT '',
+      etkin INTEGER NOT NULL DEFAULT 1,
+      uidvalidity TEXT,                       -- gelen kutusu kimliği (değişirse baştan)
+      son_uid INTEGER,                        -- işlenen son posta
+      son_kontrol INTEGER,
+      son_basari INTEGER,
+      son_hata TEXT,
+      created_at INTEGER NOT NULL
+    );
+
+    -- Okunan postalar. onem: 0 önemsiz, 1 düşük, 2 önemli, 3 acil. Önemsizler kısa süre tutulur.
+    CREATE TABLE IF NOT EXISTS posta_mesajlar (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      hesap_id INTEGER NOT NULL,
+      uidvalidity TEXT NOT NULL,
+      uid INTEGER NOT NULL,
+      message_id TEXT,
+      tarih INTEGER NOT NULL,                 -- postanın geliş zamanı (ms)
+      gonderen_ad TEXT NOT NULL DEFAULT '',
+      gonderen_adres TEXT NOT NULL DEFAULT '',
+      alici TEXT NOT NULL DEFAULT '',
+      konu TEXT NOT NULL DEFAULT '',
+      metin TEXT NOT NULL DEFAULT '',         -- düz metin (en çok ~30 bin karakter)
+      ekler TEXT NOT NULL DEFAULT '[]',       -- JSON: [{ ad, tip, boyut }] — ekler diske yazılmaz, açılınca kutudan okunur
+      onem INTEGER NOT NULL DEFAULT 0,
+      kaynak TEXT NOT NULL DEFAULT '',        -- kural | yz | kural+yz | yok
+      neden TEXT NOT NULL DEFAULT '',
+      ozet TEXT NOT NULL DEFAULT '',
+      yapilacak TEXT NOT NULL DEFAULT '',
+      yz_durum TEXT NOT NULL DEFAULT 'bekliyor', -- bekliyor | tamam | yok (YZ kapalı/limit) | hata
+      yz_deneme INTEGER NOT NULL DEFAULT 0,
+      durum TEXT NOT NULL DEFAULT 'yeni',     -- yeni | goruldu | yapilacak | tamam | onemsiz
+      bildirildi INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL,
+      UNIQUE (hesap_id, uidvalidity, uid)
+    );
+    CREATE INDEX IF NOT EXISTS posta_mesajlar_tarih ON posta_mesajlar (tarih);
+    CREATE INDEX IF NOT EXISTS posta_mesajlar_msgid ON posta_mesajlar (message_id);
+
+    -- Patronun kuralları. tur: gonderen | kelime; etki: acil | onemli | yoksay
+    CREATE TABLE IF NOT EXISTS posta_kurallar (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      tur TEXT NOT NULL,
+      deger TEXT NOT NULL,
+      etki TEXT NOT NULL,
+      created_at INTEGER NOT NULL
+    );
+
     -- Yakıt Ofisi → RotaNet: bir bağlantı = bir RotaNet anahtarı + seçilen filolar.
     -- Anahtarın kendisi burada değil, settings tablosunda durur (rotanet_key_<id>).
     CREATE TABLE IF NOT EXISTS rotanet_baglantilar (

@@ -8,6 +8,7 @@ import AiSidebar from "@/components/ai/ai-sidebar";
 import AnalitikSidebar from "@/components/analitik-sidebar";
 import YakitOfisiSidebar from "@/components/yakit-ofisi-sidebar";
 import BelgelerSidebar from "@/components/belgeler/sidebar";
+import PostaSidebar from "@/components/posta/sidebar";
 
 // Çark Mobil, Firebase'e tarayıcıdan bağlandığı için kendi kabuğuyla ve yalnız o sayfalarda yüklenir.
 const CarkMobilShell = dynamic(() => import("@/components/cark-mobil/shell"), { ssr: false });
@@ -32,10 +33,13 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const isAnalitikPanel = pathname.startsWith("/analitik");
   const isYakitOfisiPanel = pathname.startsWith("/yakit-ofisi");
   const isBelgelerPanel = pathname.startsWith("/belgeler");
+  const isPostaPanel = pathname.startsWith("/posta");
 
   return (
     <div className="flex h-screen">
-      {isBelgelerPanel ? (
+      {isPostaPanel ? (
+        <PostaSidebar />
+      ) : isBelgelerPanel ? (
         <BelgelerSidebar />
       ) : isYakitOfisiPanel ? (
         <YakitOfisiSidebar />
