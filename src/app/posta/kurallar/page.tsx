@@ -48,9 +48,11 @@ function Icerik({ data, busy, op }: { data: AyarAnlik; busy: boolean; op: Return
           <h3 className="font-semibold">Benim için önemli olanlar</h3>
           <p className="text-sm text-muted-foreground">Patron kendi cümleleriyle yazar. Kişi, kurum, konu, tutar sınırı gibi her şey yazılabilir.</p>
         </div>
-        <Textarea rows={8} maxLength={4000} value={talimat} placeholder={ORNEK} onChange={(e) => setTalimat(e.target.value)} />
+        <Textarea rows={8} maxLength={data.talimatSiniri} value={talimat} placeholder={ORNEK} onChange={(e) => setTalimat(e.target.value)} />
         <div className="flex items-center justify-between gap-2">
-          <span className="text-xs text-muted-foreground">{talimat.length} / 4000</span>
+          <span className="text-xs text-muted-foreground">
+            {talimat.length} / {data.talimatSiniri} · Bu not her postada yapay zekâya gider; kısa ve öz yazmak maliyeti düşürür.
+          </span>
           <Button disabled={busy || talimat === data.talimat} onClick={() => void op("talimat", { talimat }, "Kaydedildi.")}>
             Kaydet
           </Button>

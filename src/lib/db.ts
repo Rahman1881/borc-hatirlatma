@@ -504,6 +504,7 @@ function initDb(db: Database.Database) {
   ensureTelegramAccessColumn(db);
   ensureMarketIceColumns(db);
   ensureAracColumns(db);
+  ensurePostaColumns(db);
 
   // Default template
   const templateCount = db.prepare("SELECT COUNT(*) as count FROM templates").get() as { count: number };
@@ -579,6 +580,19 @@ function ensureAracColumns(db: Database.Database): void {
     if (cols.some((c) => c.name === name)) continue;
     try {
       db.exec(`ALTER TABLE belge_varliklar ADD COLUMN ${name} ${type}`);
+    } catch (err) {
+      if (!(err instanceof Error && /duplicate column/i.test(err.message))) throw err;
+    }
+  }
+}
+
+// Önemli Postalar: sonradan eklenen sütunlar.
+function ensurePostaColumns(db: Database.Database): void {
+  const cols = db.prepare("PRAGMA table_info(posta_mesajlar)").all() as { name: string }[];
+  for (const [name, type] of [["toplu", "INTEGER NOT NULL DEFAULT 0"]]) {
+    if (cols.some((c) => c.name === name)) continue;
+    try {
+      db.exec(`ALTER TABLE posta_mesajlar ADD COLUMN ${name} ${type}`);
     } catch (err) {
       if (!(err instanceof Error && /duplicate column/i.test(err.message))) throw err;
     }

@@ -1,10 +1,10 @@
 import getDb from "@/lib/db";
-import { askGeminiJson, isGeminiConfigured } from "@/lib/gemini";
+import { askGeminiJson, GeminiHatasi, isGeminiConfigured } from "@/lib/gemini";
 import { sendMessage } from "@/lib/telegram";
-import { portalAdresi, sonTurKaydet, talimat, telegramAyar, yzGunlukSinir, yzSayac, yzSayacArtir } from "./ayar";
+import { portalAdresi, sonTurKaydet, talimat, telegramAyar, yzKullanimEkle, yzSinirDoldu } from "./ayar";
 import { eskileriTemizle, hesapSatirlari, kurallar, type MesajSatir } from "./depo";
 import { ayristir, baglan, baglantiHatasi, ekBilgileri, EN_BUYUK_POSTA, kapat, type HesapSatir } from "./imap";
-import { kuralUygula, ONEM_AD, sonOnem, YZ_SEMA, yzKullaniciMetni, yzSistemMetni, yzTemizle, type YzSonucu } from "./siniflandir";
+import { hepOnemsiz, kuralUygula, OGRENME_SAYISI, ONEM_AD, sonOnem, topluMu, YZ_CEVAP_TOKEN, YZ_SEMA, yzKullaniciMetni, yzSistemMetni, yzTemizle, type YzSonucu } from "./siniflandir";
 
 // Postaları toplar (5 dakikada bir): yeni postaları kutudan okur, kurallara göre ön değerlendirir,
 // sonra yapay zekâya özetletir ve acil olanları seçilen Telegram hesabına bildirir.
@@ -62,8 +62,8 @@ export async function hesapOku(h: HesapSatir): Promise<number> {
     const ekle = db.prepare(
       `INSERT OR IGNORE INTO posta_mesajlar
         (hesap_id, uidvalidity, uid, message_id, tarih, gonderen_ad, gonderen_adres, alici, konu, metin, ekler,
-         onem, kaynak, neden, yz_durum, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         onem, kaynak, neden, yz_durum, created_at, toplu)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     );
     const ilerle = db.prepare("UPDATE posta_hesaplar SET son_uid = ? WHERE id = ?");
 
@@ -91,7 +91,8 @@ export async function hesapOku(h: HesapSatir): Promise<number> {
             "",
             "",
             "bekliyor",
-            Date.now()
+            Date.now(),
+            0
           );
           ilerle.run(uid, h.id);
           eklenen++;
@@ -135,7 +136,8 @@ export async function hesapOku(h: HesapSatir): Promise<number> {
             kural.etki ? "kural" : "",
             kural.aciklama,
             kural.etki === "yoksay" ? "yok" : "bekliyor",
-            Date.now()
+            Date.now(),
+            topluMu(p.headers) ? 1 : 0
           );
           eklenen++;
         }
@@ -171,41 +173,64 @@ export async function yzTuru(): Promise<{ degerlendirilen: number; hata: string 
   const tamam = db.prepare("UPDATE posta_mesajlar SET onem = ?, neden = ?, ozet = ?, yapilacak = ?, kaynak = ?, yz_durum = 'tamam' WHERE id = ?");
   const deneme = db.prepare("UPDATE posta_mesajlar SET yz_deneme = yz_deneme + 1 WHERE id = ?");
   const vazgec = db.prepare("UPDATE posta_mesajlar SET onem = MAX(onem, 2), yz_durum = 'hata', neden = ? WHERE id = ?");
+  // Gönderenin son değerlendirmeleri (patronun "önemli değil" dediği 0 sayılır, elle "önemli" dediği bozar).
+  const sonDegerler = db.prepare(
+    `SELECT CASE WHEN durum = 'onemsiz' THEN 0 ELSE onem END AS onem FROM posta_mesajlar
+     WHERE gonderen_adres = ? AND id != ? AND (yz_durum = 'tamam' OR kaynak = 'elle')
+     ORDER BY tarih DESC LIMIT ?`
+  );
+  // Öğrenilerek atlanan postalar: 20'yi geçince bir kez yine sorulur (gönderen değişmiş olabilir).
+  const atlanan = db.prepare(
+    `SELECT COUNT(*) AS n FROM posta_mesajlar WHERE gonderen_adres = ? AND kaynak = 'ogrenme'
+     AND tarih > COALESCE((SELECT MAX(tarih) FROM posta_mesajlar WHERE gonderen_adres = ? AND yz_durum = 'tamam'), 0)`
+  );
+  const ogren = db.prepare("UPDATE posta_mesajlar SET onem = 0, kaynak = 'ogrenme', yz_durum = 'yok', neden = ? WHERE id = ?");
   let sayi = 0;
   let sonHata: string | null = null;
 
   for (const m of bekleyen) {
-    if (yzSayac().sayi >= yzGunlukSinir()) {
-      yzsiz.run(m.neden || `Günlük yapay zekâ sınırı (${yzGunlukSinir()}) doldu; yalnız kurallar uygulandı.`, m.id);
-      sonHata = "Günlük yapay zekâ sınırı doldu.";
+    // 1) Bu gönderenden gelenler hep önemsiz çıktıysa sorma (kuralla önemli sayılanlar hariç).
+    if (m.gonderen_adres && m.kaynak !== "kural") {
+      const son = (sonDegerler.all(m.gonderen_adres, m.id, OGRENME_SAYISI) as { onem: number }[]).map((x) => x.onem);
+      if (hepOnemsiz(son) && (atlanan.get(m.gonderen_adres, m.gonderen_adres) as { n: number }).n < 20) {
+        ogren.run("Bu gönderenin son postaları önemsiz çıktı; yapay zekâya sorulmadı.", m.id);
+        continue;
+      }
+    }
+    // 2) Günlük bütçe.
+    const doldu = yzSinirDoldu();
+    if (doldu) {
+      yzsiz.run([m.neden, `${doldu}; yalnız kurallar uygulandı, kontrol edin.`].filter(Boolean).join(" · ").slice(0, 300), m.id);
+      sonHata = `${doldu}.`;
       continue;
     }
     try {
       const ekler = (JSON.parse(m.ekler) as { ad: string }[]).map((e) => e.ad);
-      const r: YzSonucu = yzTemizle(
-        await askGeminiJson<Partial<YzSonucu>>(
-          sistem,
-          yzKullaniciMetni({
-            hesap: hesapAd.get(m.hesap_id) ?? "",
-            gonderenAd: m.gonderen_ad,
-            gonderenAdres: m.gonderen_adres,
-            konu: m.konu,
-            tarih: tarihYaz(m.tarih),
-            metin: m.metin,
-            ekler,
-            kural: m.neden,
-          }),
-          YZ_SEMA
-        )
+      const cevap = await askGeminiJson<Partial<YzSonucu>>(
+        sistem,
+        yzKullaniciMetni({
+          hesap: hesapAd.get(m.hesap_id) ?? "",
+          gonderenAd: m.gonderen_ad,
+          gonderenAdres: m.gonderen_adres,
+          konu: m.konu,
+          tarih: tarihYaz(m.tarih),
+          metin: m.metin,
+          ekler,
+          kural: m.neden,
+          toplu: m.toplu === 1,
+        }),
+        YZ_SEMA,
+        YZ_CEVAP_TOKEN
       );
-      yzSayacArtir();
+      yzKullanimEkle(cevap.token);
+      const r: YzSonucu = yzTemizle(cevap.veri);
       const kuralEtki = m.kaynak === "kural" ? (m.onem === 3 ? "acil" : m.onem === 2 ? "onemli" : null) : null;
       const onem = sonOnem(kuralEtki, r.onem);
       const neden = [m.neden, r.neden].filter(Boolean).join(" · ").slice(0, 300);
       tamam.run(onem, neden, r.ozet, r.yapilacak, m.kaynak === "kural" ? "kural+yz" : "yz", m.id);
       sayi++;
     } catch (e) {
-      yzSayacArtir();
+      yzKullanimEkle(e instanceof GeminiHatasi ? e.token : 0);
       sonHata = e instanceof Error ? e.message : String(e);
       deneme.run(m.id);
       // Defalarca değerlendirilemeyen posta kaçmasın diye önemli listesine düşer.

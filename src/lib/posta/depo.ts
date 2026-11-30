@@ -157,12 +157,13 @@ export type MesajSatir = {
   yapilacak: string;
   yz_durum: string;
   yz_deneme: number;
+  toplu: number;
   durum: string;
   bildirildi: number;
   created_at: number;
 };
 
-export type Mesaj = Omit<MesajSatir, "metin" | "ekler" | "uidvalidity" | "uid" | "message_id" | "yz_deneme"> & { ekler: EkBilgi[] };
+export type Mesaj = Omit<MesajSatir, "metin" | "ekler" | "uidvalidity" | "uid" | "message_id" | "yz_deneme" | "toplu"> & { ekler: EkBilgi[] };
 export type MesajDetay = Mesaj & { metin: string };
 
 export const DURUMLAR = ["yeni", "goruldu", "yapilacak", "tamam", "onemsiz"] as const;
@@ -178,7 +179,8 @@ function ekleriOku(s: string): EkBilgi[] {
 }
 
 function disari(r: MesajSatir): Mesaj {
-  const { metin: _m, ekler, uidvalidity: _u, uid: _i, message_id: _id, yz_deneme: _d, ...rest } = r;
+  const { metin: _m, ekler, uidvalidity: _u, uid: _i, message_id: _id, yz_deneme: _d, toplu: _t, ...rest } = r;
+  void _t;
   void _m;
   void _u;
   void _i;
@@ -231,7 +233,9 @@ export function durumDegistir(id: number, durum: unknown) {
 // Patron "önemli" dedi: listede önemli olarak görünür.
 export function onemliSay(id: number) {
   const r = getDb()
-    .prepare("UPDATE posta_mesajlar SET onem = MAX(onem, 2), durum = 'yeni', neden = CASE WHEN onem < 2 THEN 'Elle önemli sayıldı' ELSE neden END WHERE id = ?")
+    .prepare(
+      "UPDATE posta_mesajlar SET onem = MAX(onem, 2), durum = 'yeni', kaynak = 'elle', neden = CASE WHEN onem < 2 THEN 'Elle önemli sayıldı' ELSE neden END WHERE id = ?"
+    )
     .run(id);
   if (r.changes === 0) throw new Error("Posta bulunamadı.");
 }

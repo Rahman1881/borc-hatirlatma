@@ -10,8 +10,8 @@ import {
   talimatKaydet,
   telegramAyar,
   telegramKaydet,
-  yzGunlukSinir,
-  yzSayac,
+  TALIMAT_SINIRI,
+  yzKullanimOzeti,
   yzSinirKaydet,
 } from "@/lib/posta/ayar";
 import { HAZIR_SUNUCULAR, hesapGuncelle, hesaplar, hesapSatiri, hesapSil, imapHesapKaydet, kuralEkle, kurallar, kuralSil, RENKLER } from "@/lib/posta/depo";
@@ -37,7 +37,8 @@ function anlik(ben: string) {
     yetkililer: yetkililer(),
     hazir: HAZIR_SUNUCULAR,
     renkler: RENKLER,
-    yz: { gemini: isGeminiConfigured(), sinir: yzGunlukSinir(), bugun: yzSayac().sayi },
+    yz: { gemini: isGeminiConfigured(), ...yzKullanimOzeti() },
+    talimatSiniri: TALIMAT_SINIRI,
     sonTur: sonTur(),
   };
 }
@@ -102,7 +103,7 @@ export async function POST(req: NextRequest) {
         yetkilileriKaydet(b.liste, ben);
         break;
       case "yzSinir":
-        yzSinirKaydet(b.sinir);
+        yzSinirKaydet({ posta: b.posta, token: b.token });
         break;
       default:
         throw new Error("Geçersiz işlem.");

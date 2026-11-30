@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isGeminiConfigured } from "@/lib/gemini";
 import { hataYaniti, govde } from "@/lib/posta/api";
-import { sonTur } from "@/lib/posta/ayar";
+import { sonTur, yzSinirDoldu } from "@/lib/posta/ayar";
 import { durumDegistir, hesaplar, kuralEkle, mesajlar, mesajSil, onemliSay, sayilar, type Liste } from "@/lib/posta/depo";
 import { tur } from "@/lib/posta/toplayici";
 import { postaYetkisi } from "@/lib/posta/yetki";
@@ -21,6 +21,7 @@ function anlik(l: Liste) {
     hesaplar: hesaplar().map((h) => ({ id: h.id, ad: h.ad, adres: h.adres, renk: h.renk, etkin: h.etkin === 1, son_hata: h.son_hata, son_basari: h.son_basari })),
     sonTur: sonTur(),
     gemini: isGeminiConfigured(),
+    yzSinir: yzSinirDoldu(),
   };
 }
 

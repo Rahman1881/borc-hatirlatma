@@ -13,6 +13,7 @@ export type PostaAnlik = {
   hesaplar: { id: number; ad: string; adres: string; renk: string; etkin: boolean; son_hata: string | null; son_basari: number | null }[];
   sonTur: SonTur | null;
   gemini: boolean;
+  yzSinir: string | null;
 };
 
 export type AyarAnlik = {
@@ -27,7 +28,13 @@ export type AyarAnlik = {
   yetkililer: string[];
   hazir: { kod: string; ad: string; host: string; port: number; not?: string }[];
   renkler: string[];
-  yz: { gemini: boolean; sinir: number; bugun: number };
+  yz: {
+    gemini: boolean;
+    bugun: { posta: number; token: number };
+    son30: { posta: number; token: number };
+    sinir: { posta: number; token: number };
+  };
+  talimatSiniri: number;
   sonTur: SonTur | null;
 };
 

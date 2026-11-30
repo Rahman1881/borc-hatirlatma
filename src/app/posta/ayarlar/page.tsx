@@ -19,7 +19,7 @@ export default function PostaAyarlarPage() {
       <Yetkililer key={`y-${data.yetkililer.join()}`} data={data} busy={busy} op={op} />
       <Telegram key={`t-${data.telegram.chatId}-${data.telegram.acik}`} data={data} busy={busy} op={op} />
       <Microsoft key={`m-${data.microsoft.clientId}-${data.microsoft.portal}`} data={data} busy={busy} op={op} />
-      <YapayZeka key={`z-${data.yz.sinir}`} data={data} busy={busy} op={op} />
+      <YapayZeka key={`z-${data.yz.sinir.posta}-${data.yz.sinir.token}`} data={data} busy={busy} op={op} />
     </div>
   );
 }
@@ -190,24 +190,47 @@ function Microsoft({ data, busy, op }: { data: AyarAnlik; busy: boolean; op: Op 
 }
 
 function YapayZeka({ data, busy, op }: { data: AyarAnlik; busy: boolean; op: Op }) {
-  const [sinir, setSinir] = useState(String(data.yz.sinir));
+  const [posta, setPosta] = useState(String(data.yz.sinir.posta));
+  const [token, setToken] = useState(String(data.yz.sinir.token));
+  const degisti = posta !== String(data.yz.sinir.posta) || token !== String(data.yz.sinir.token);
+  const tr = (n: number) => n.toLocaleString("tr-TR");
+  const yuzde = (a: number, b: number) => Math.min(100, Math.round((a / Math.max(1, b)) * 100));
+  const ortalama = data.yz.son30.posta > 0 ? Math.round(data.yz.son30.token / data.yz.son30.posta) : null;
   return (
-    <Box className="space-y-3">
+    <Box className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <h3 className="font-semibold">Yapay zekâ özeti</h3>
+          <h3 className="font-semibold">Yapay zekâ kullanımı ve sınırı</h3>
           <p className="text-sm text-muted-foreground">
-            Her yeni posta (yoksayılanlar hariç) Gemini’ye gönderilip önemi ve özeti çıkarılır. Anahtar AI İş Asistanı ayarlarındaki Gemini anahtarıdır.
+            Tasarruf için: yoksayılan gönderenler ve son 3 postası hep önemsiz çıkan gönderenler yapay zekâya gitmez; bülten/reklam gibi toplu postalarda yalnız giriş
+            kısmı, diğerlerinde eski yazışmalar ve bağlantılar atılarak en çok 3.000 karakter gönderilir. Sınır dolunca o günün kalan postalarına yalnız kurallar
+            uygulanır.
           </p>
         </div>
         {data.yz.gemini ? <Tag tone="green">Gemini tanımlı</Tag> : <Tag tone="red">Gemini anahtarı yok</Tag>}
       </div>
+
+      <div className="grid gap-3 sm:grid-cols-3">
+        <Kullanim baslik="Bugün değerlendirilen posta" deger={`${tr(data.yz.bugun.posta)} / ${tr(data.yz.sinir.posta)}`} yuzde={yuzde(data.yz.bugun.posta, data.yz.sinir.posta)} />
+        <Kullanim baslik="Bugün harcanan token" deger={`${tr(data.yz.bugun.token)} / ${tr(data.yz.sinir.token)}`} yuzde={yuzde(data.yz.bugun.token, data.yz.sinir.token)} />
+        <div className="rounded-lg border p-3">
+          <p className="text-xs text-muted-foreground">Son 30 gün</p>
+          <p className="text-lg font-semibold">{tr(data.yz.son30.token)} token</p>
+          <p className="text-xs text-muted-foreground">
+            {tr(data.yz.son30.posta)} posta{ortalama !== null && ` · posta başına ~${tr(ortalama)} token`}
+          </p>
+        </div>
+      </div>
+
       <div className="flex flex-wrap items-end gap-2">
-        <Field label="Günlük en çok değerlendirme" hint={`Bugün: ${data.yz.bugun}. Sınır dolunca o günün kalan postalarına yalnız kurallar uygulanır.`}>
-          <Input className="w-32" inputMode="numeric" value={sinir} onChange={(e) => setSinir(e.target.value.replace(/\D/g, ""))} />
+        <Field label="Günlük en çok posta">
+          <Input className="w-32" inputMode="numeric" value={posta} onChange={(e) => setPosta(e.target.value.replace(/\D/g, ""))} />
         </Field>
-        {sinir !== String(data.yz.sinir) && (
-          <Button disabled={busy} onClick={() => void op("yzSinir", { sinir: Number(sinir) }, "Kaydedildi.")}>
+        <Field label="Günlük en çok token">
+          <Input className="w-40" inputMode="numeric" value={token} onChange={(e) => setToken(e.target.value.replace(/\D/g, ""))} />
+        </Field>
+        {degisti && (
+          <Button disabled={busy} onClick={() => void op("yzSinir", { posta: Number(posta), token: Number(token) }, "Sınırlar kaydedildi.")}>
             Kaydet
           </Button>
         )}
@@ -218,5 +241,17 @@ function YapayZeka({ data, busy, op }: { data: AyarAnlik; busy: boolean; op: Op 
         </p>
       )}
     </Box>
+  );
+}
+
+function Kullanim({ baslik, deger, yuzde }: { baslik: string; deger: string; yuzde: number }) {
+  return (
+    <div className="rounded-lg border p-3">
+      <p className="text-xs text-muted-foreground">{baslik}</p>
+      <p className="text-lg font-semibold">{deger}</p>
+      <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted">
+        <div className={yuzde >= 90 ? "h-full bg-red-500" : yuzde >= 70 ? "h-full bg-amber-500" : "h-full bg-primary"} style={{ width: `${yuzde}%` }} />
+      </div>
+    </div>
   );
 }

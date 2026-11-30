@@ -192,7 +192,8 @@ function Uyarilar({ data }: { data: PostaAnlik }) {
   if (data.hesaplar.length === 0) items.push({ metin: "Henüz posta hesabı bağlanmadı.", link: "/posta/hesaplar" });
   for (const h of hatali) items.push({ metin: `${h.ad}: ${h.son_hata}`, link: "/posta/hesaplar" });
   if (!data.gemini && data.hesaplar.length > 0) items.push({ metin: "Yapay zekâ (Gemini) anahtarı tanımlı değil; yalnız kurallar uygulanıyor, özet çıkarılmıyor." });
-  if (data.sonTur?.hata) items.push({ metin: `Son kontrol: ${data.sonTur.hata}` });
+  if (data.yzSinir) items.push({ metin: `${data.yzSinir}. Bugün kalan postalara yalnız kurallar uygulanıyor; “Diğer Postalar”a göz atın. Sınır Ayarlar’dan değiştirilebilir.` });
+  else if (data.sonTur?.hata) items.push({ metin: `Son kontrol: ${data.sonTur.hata}` });
   return (
     <div className="space-y-2">
       {items.map((u, i) => (

@@ -184,15 +184,23 @@ export async function askGeminiGrounded(
 }
 
 // Yapılandırılmış (JSON) yanıt: `schema` Gemini'nin responseSchema biçimindedir.
-// Yanıt ayrıştırılamazsa hata atar.
+// Harcanan token sayısını da döndürür. Yanıt ayrıştırılamazsa hata atar.
+export class GeminiHatasi extends Error {
+  token: number;
+  constructor(message: string, token = 0) {
+    super(message);
+    this.token = token;
+  }
+}
+
 export async function askGeminiJson<T>(
   systemPrompt: string,
   userText: string,
   schema: Record<string, unknown>,
   maxOutputTokens = 600
-): Promise<T> {
+): Promise<{ veri: T; token: number }> {
   const apiKey = getGeminiApiKey();
-  if (!apiKey) throw new Error("Gemini API anahtarı tanımlı değil.");
+  if (!apiKey) throw new GeminiHatasi("Gemini API anahtarı tanımlı değil.");
 
   const url = `${API_BASE}/${getGeminiModel()}:generateContent?key=${encodeURIComponent(apiKey)}`;
   const res = await fetchWithTimeout(url, {
@@ -218,17 +226,18 @@ export async function askGeminiJson<T>(
     } catch {
       detail = await res.text().catch(() => "");
     }
-    throw new Error(`Gemini isteği başarısız (${res.status}): ${detail.slice(0, 300)}`);
+    throw new GeminiHatasi(`Gemini isteği başarısız (${res.status}): ${detail.slice(0, 300)}`);
   }
   const data = await res.json();
+  const token = Number(data?.usageMetadata?.totalTokenCount) || 0;
   const text: string = (data?.candidates?.[0]?.content?.parts ?? [])
     .map((p: { text?: string }) => p?.text || "")
     .join("")
     .trim();
-  if (!text) throw new Error("Gemini boş cevap döndürdü.");
+  if (!text) throw new GeminiHatasi("Gemini boş cevap döndürdü.", token);
   try {
-    return JSON.parse(text) as T;
+    return { veri: JSON.parse(text) as T, token };
   } catch {
-    throw new Error("Gemini yanıtı JSON değil.");
+    throw new GeminiHatasi("Gemini yanıtı JSON değil (yanıt sınırı yetmemiş olabilir).", token);
   }
 }
