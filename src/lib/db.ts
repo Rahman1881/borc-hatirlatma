@@ -329,6 +329,48 @@ function initDb(db: Database.Database) {
       PRIMARY KEY (belge_id, anahtar)
     );
 
+    -- Şirket Araçları: bakım/değişim kayıtları ve km okumaları (src/lib/arac-bakim.ts).
+    -- Araçlar belge_varliklar'daki tur = 'arac' kayıtlarıdır. isler: JSON bakım işi kodları
+    -- (src/lib/bakim-turleri.ts). Bakım dosyaları data/arac-bakim/<bakim>/ klasöründedir.
+    CREATE TABLE IF NOT EXISTS arac_km (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      varlik_id INTEGER NOT NULL,
+      tarih TEXT NOT NULL,            -- YYYY-MM-DD
+      km INTEGER NOT NULL,
+      notlar TEXT NOT NULL DEFAULT '',
+      created_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS arac_bakim (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      varlik_id INTEGER NOT NULL,
+      tarih TEXT NOT NULL,            -- YYYY-MM-DD
+      km INTEGER,                     -- boş olabilir (ör. yalnız akü)
+      isler TEXT NOT NULL DEFAULT '[]',
+      diger TEXT NOT NULL DEFAULT '',
+      tutar REAL,
+      yer TEXT NOT NULL DEFAULT '',
+      notlar TEXT NOT NULL DEFAULT '',
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS arac_bakim_dosyalar (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      bakim_id INTEGER NOT NULL,
+      ad TEXT NOT NULL,
+      yol TEXT NOT NULL,
+      tip TEXT NOT NULL,
+      boyut INTEGER NOT NULL,
+      created_at INTEGER NOT NULL
+    );
+
+    -- Gönderilen bakım hatırlatmaları (araç|iş|son bakım|eşik).
+    CREATE TABLE IF NOT EXISTS arac_bakim_hatirlatma (
+      anahtar TEXT PRIMARY KEY,
+      sent_at INTEGER NOT NULL
+    );
+
     -- Yakıt Ofisi → RotaNet: bir bağlantı = bir RotaNet anahtarı + seçilen filolar.
     -- Anahtarın kendisi burada değil, settings tablosunda durur (rotanet_key_<id>).
     CREATE TABLE IF NOT EXISTS rotanet_baglantilar (
@@ -402,6 +444,7 @@ function initDb(db: Database.Database) {
 
   ensureTelegramAccessColumn(db);
   ensureMarketIceColumns(db);
+  ensureAracColumns(db);
 
   // Default template
   const templateCount = db.prepare("SELECT COUNT(*) as count FROM templates").get() as { count: number };
@@ -459,6 +502,24 @@ function ensureMarketIceColumns(db: Database.Database): void {
     if (cols.some((c) => c.name === name)) continue;
     try {
       db.exec(`ALTER TABLE market_prices ADD COLUMN ${name} ${type}`);
+    } catch (err) {
+      if (!(err instanceof Error && /duplicate column/i.test(err.message))) throw err;
+    }
+  }
+}
+
+// Şirket Araçları: araç sınıfı (bakım aralıkları için), elle girilen aylık km ve araca özel
+// bakım aralıkları (JSON). Personel kayıtlarında boş kalır.
+function ensureAracColumns(db: Database.Database): void {
+  const cols = db.prepare("PRAGMA table_info(belge_varliklar)").all() as { name: string }[];
+  for (const [name, type] of [
+    ["sinif", "TEXT NOT NULL DEFAULT 'binek'"],
+    ["aylik_km", "INTEGER"],
+    ["bakim_ayar", "TEXT NOT NULL DEFAULT '{}'"],
+  ]) {
+    if (cols.some((c) => c.name === name)) continue;
+    try {
+      db.exec(`ALTER TABLE belge_varliklar ADD COLUMN ${name} ${type}`);
     } catch (err) {
       if (!(err instanceof Error && /duplicate column/i.test(err.message))) throw err;
     }

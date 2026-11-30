@@ -12,7 +12,7 @@ export default function BelgeAyarlarPage() {
     <div className="space-y-6">
       <PageHeader
         title="Hatırlatma Ayarları"
-        description="Süresi yaklaşan belgeler günde bir kez, raporları açık Telegram abonelerine tek mesajda gönderilir."
+        description="Süresi yaklaşan belgeler ve yaklaşan araç bakımları günde bir kez, raporları açık Telegram abonelerine tek mesajda gönderilir."
       />
 
       <Box className="space-y-4">
@@ -53,6 +53,10 @@ export default function BelgeAyarlarPage() {
           <li>Süresi dolan belge, yenilenene ya da silinene kadar haftada bir yeniden hatırlatılır.</li>
           <li>Belge “Yenile” ile güncellenince eski kayıt arşive alınır ve hatırlatması durur.</li>
           <li>Pasife alınan araç ve personelin belgeleri için hatırlatma gönderilmez.</li>
+          <li>
+            Araç bakımı: kalan km 1.000’in (ağır vasıtada 2.000’in) ya da kalan süre 30 günün altına inince bir kez, zamanı geçince haftada bir
+            hatırlatılır. Hiç kaydı girilmemiş işler için hatırlatma gönderilmez.
+          </li>
         </ul>
       </Box>
 
@@ -60,19 +64,20 @@ export default function BelgeAyarlarPage() {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="font-semibold">Sıradaki hatırlatma</h3>
-            <p className="text-sm text-muted-foreground">Bir sonraki gönderimde bildirilecek belgeler.</p>
+            <p className="text-sm text-muted-foreground">Bir sonraki gönderimde bildirilecek belgeler ve bakımlar.</p>
           </div>
           <Button
             variant="outline"
-            disabled={busy || data.bekleyen.length === 0 || !data.telegram || !ayar.enabled}
+            disabled={busy || data.bekleyen.length + data.bekleyenBakim.length === 0 || !data.telegram || !ayar.enabled}
             onClick={() => {
-              if (window.confirm(`${data.bekleyen.length} belge için hatırlatma şimdi Telegram'dan gönderilsin mi?`)) void op("gonder", {}, "Hatırlatma gönderildi.");
+              if (window.confirm(`${data.bekleyen.length + data.bekleyenBakim.length} hatırlatma şimdi Telegram'dan gönderilsin mi?`))
+                void op("gonder", {}, "Hatırlatma gönderildi.");
             }}
           >
             Şimdi gönder
           </Button>
         </div>
-        {data.bekleyen.length === 0 ? (
+        {data.bekleyen.length + data.bekleyenBakim.length === 0 ? (
           <Empty>Bekleyen hatırlatma yok.</Empty>
         ) : (
           <ul className="divide-y rounded-lg border text-sm">
@@ -82,6 +87,14 @@ export default function BelgeAyarlarPage() {
                   <span className="font-medium">{b.sahip}</span> · {b.tur}
                 </span>
                 <Tag tone={b.kalan < 0 ? "red" : "amber"}>{b.kalan < 0 ? `${-b.kalan} gün önce doldu` : b.kalan === 0 ? "Bugün doluyor" : `${b.kalan} gün kaldı`}</Tag>
+              </li>
+            ))}
+            {data.bekleyenBakim.map((b, i) => (
+              <li key={`bakim-${i}`} className="flex items-center justify-between gap-3 px-3 py-2">
+                <span>
+                  <span className="font-medium">{b.plaka}</span> · {b.is}
+                </span>
+                <Tag tone={b.durum === "gecti" ? "red" : "amber"}>{b.yazi}</Tag>
               </li>
             ))}
           </ul>

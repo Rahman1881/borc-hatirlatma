@@ -1,8 +1,8 @@
-import fs from "node:fs";
 import path from "node:path";
-import { randomUUID } from "node:crypto";
 import getDb from "@/lib/db";
+import { DATA_DIR, dosyaOku, dosyaSakla, dosyaSil } from "@/lib/dosya-depo";
 import { isTelegramConfigured, listChats, sendMessage } from "@/lib/telegram";
+import { bakimReminderMessages, dueBakimlar, markBakimSent } from "@/lib/arac-bakim";
 import { HATIRLAT_VARSAYILAN, kalanGun, tarihYaz, type BelgeKapsam } from "@/lib/belge-turleri";
 
 // Şirket ve Özlük Belgeleri: şirkete, araçlara ve personele ait belgeler; bitiş tarihi olanlar
@@ -39,22 +39,7 @@ export type Belge = {
   dosyalar: Dosya[];
 };
 
-export const MAX_FILE_BYTES = 20 * 1024 * 1024;
-const ALLOWED_EXT = new Set(["pdf", "jpg", "jpeg", "png", "webp", "heic", "doc", "docx", "xls", "xlsx"]);
-const MIME: Record<string, string> = {
-  pdf: "application/pdf",
-  jpg: "image/jpeg",
-  jpeg: "image/jpeg",
-  png: "image/png",
-  webp: "image/webp",
-  heic: "image/heic",
-  doc: "application/msword",
-  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-  xls: "application/vnd.ms-excel",
-  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-};
-
-const ROOT = path.join(process.cwd(), "data", "belgeler");
+const ROOT = path.join(DATA_DIR, "belgeler");
 
 function getSetting(key: string): string | null {
   const row = getDb().prepare("SELECT value FROM settings WHERE key = ?").get(key) as { value: string } | undefined;
@@ -113,6 +98,8 @@ export function deleteVarlik(id: number): void {
   const db = getDb();
   const n = (db.prepare("SELECT COUNT(*) AS n FROM belgeler WHERE varlik_id = ?").get(id) as { n: number }).n;
   if (n > 0) throw new Error("Bu kayda bağlı belgeler var. Önce belgeleri silin ya da kaydı pasife alın.");
+  const b = (db.prepare("SELECT (SELECT COUNT(*) FROM arac_bakim WHERE varlik_id = ?) + (SELECT COUNT(*) FROM arac_km WHERE varlik_id = ?) AS n").get(id, id) as { n: number }).n;
+  if (b > 0) throw new Error("Bu araca bağlı bakım ya da km kayıtları var. Kaydı silmek yerine pasife alın.");
   db.prepare("DELETE FROM belge_varliklar WHERE id = ?").run(id);
 }
 
@@ -170,7 +157,7 @@ export function deleteBelge(id: number): void {
     db.prepare("DELETE FROM belge_hatirlatma WHERE belge_id = ?").run(id);
     db.prepare("DELETE FROM belgeler WHERE id = ?").run(id);
   })();
-  fs.rmSync(path.join(ROOT, String(id)), { recursive: true, force: true });
+  dosyaSil(path.join(ROOT, String(id)));
 }
 
 // --- Dosyalar ------------------------------------------------------------------
@@ -178,26 +165,18 @@ export function deleteBelge(id: number): void {
 export async function addDosya(belgeId: number, file: File): Promise<Dosya> {
   const db = getDb();
   if (!db.prepare("SELECT 1 FROM belgeler WHERE id = ?").get(belgeId)) throw new Error("Belge bulunamadı.");
-  const ext = (file.name.split(".").pop() ?? "").toLowerCase();
-  if (!ALLOWED_EXT.has(ext)) throw new Error(`"${file.name}": yalnız PDF, resim, Word ve Excel dosyaları yüklenebilir.`);
-  if (file.size <= 0 || file.size > MAX_FILE_BYTES) throw new Error(`"${file.name}": dosya en çok 20 MB olabilir.`);
-  const dir = path.join(ROOT, String(belgeId));
-  fs.mkdirSync(dir, { recursive: true });
-  // Diskteki ad rastgeledir; kullanıcının verdiği ad yalnız veritabanında tutulur.
-  const yol = `${randomUUID()}.${ext}`;
-  fs.writeFileSync(path.join(dir, yol), Buffer.from(await file.arrayBuffer()));
-  const ad = file.name.replace(/[\\/]/g, "_").slice(0, 200);
+  const f = await dosyaSakla(path.join(ROOT, String(belgeId)), file);
   const id = Number(
     db.prepare("INSERT INTO belge_dosyalar (belge_id, ad, yol, tip, boyut, created_at) VALUES (?, ?, ?, ?, ?, ?)").run(
       belgeId,
-      ad,
-      yol,
-      MIME[ext],
-      file.size,
+      f.ad,
+      f.yol,
+      f.tip,
+      f.boyut,
       Date.now()
     ).lastInsertRowid
   );
-  return { id, belge_id: belgeId, ad, tip: MIME[ext], boyut: file.size };
+  return { id, belge_id: belgeId, ad: f.ad, tip: f.tip, boyut: f.boyut };
 }
 
 export function readDosya(id: number): { ad: string; tip: string; data: Buffer } | null {
@@ -205,9 +184,8 @@ export function readDosya(id: number): { ad: string; tip: string; data: Buffer }
     | { belge_id: number; ad: string; yol: string; tip: string }
     | undefined;
   if (!row) return null;
-  const file = path.join(ROOT, String(row.belge_id), path.basename(row.yol));
-  if (!fs.existsSync(file)) return null;
-  return { ad: row.ad, tip: row.tip, data: fs.readFileSync(file) };
+  const data = dosyaOku(path.join(ROOT, String(row.belge_id)), row.yol);
+  return data ? { ad: row.ad, tip: row.tip, data } : null;
 }
 
 export function deleteDosya(id: number): void {
@@ -215,7 +193,7 @@ export function deleteDosya(id: number): void {
   const row = db.prepare("SELECT belge_id, yol FROM belge_dosyalar WHERE id = ?").get(id) as { belge_id: number; yol: string } | undefined;
   if (!row) return;
   db.prepare("DELETE FROM belge_dosyalar WHERE id = ?").run(id);
-  fs.rmSync(path.join(ROOT, String(row.belge_id), path.basename(row.yol)), { force: true });
+  dosyaSil(path.join(ROOT, String(row.belge_id)), row.yol);
 }
 
 // --- Hatırlatma ----------------------------------------------------------------
@@ -279,17 +257,24 @@ export function reminderText(due: Due[]): string {
   return `📁 <b>Belge hatırlatması</b>\n${lines.join("\n")}\n\nYenilenen belgeyi portalda Şirket ve Özlük Belgeleri bölümünden güncelleyin.`;
 }
 
-// Günde bir kez (ayarlanan saatten sonra) hatırlatmaları gönderir. Gönderilen sayısını döndürür.
+// Günde bir kez (ayarlanan saatten sonra) belge ve araç bakım hatırlatmalarını tek mesajda gönderir. Gönderilen sayısını döndürür.
 export async function sendReminders(now = new Date()): Promise<number> {
   const ayar = getHatirlatmaAyar();
   if (!ayar.enabled || !isTelegramConfigured()) return 0;
   const due = dueReminders(todayIso(now));
-  if (due.length === 0) return 0;
+  const bakim = dueBakimlar(todayIso(now));
+  if (due.length === 0 && bakim.length === 0) return 0;
+  // Belge ve bakım listesi kısaysa tek mesaj; uzunsa Telegram sınırına göre birkaç mesaj.
+  const bakimMesajlari = bakim.length > 0 ? bakimReminderMessages(bakim, todayIso(now)) : [];
+  const mesajlar =
+    due.length > 0 && bakimMesajlari.length === 1 && reminderText(due).length + bakimMesajlari[0].length < 3800
+      ? [`${reminderText(due)}\n\n${bakimMesajlari[0]}`]
+      : [...(due.length > 0 ? [reminderText(due)] : []), ...bakimMesajlari];
   const chats = listChats().filter((c) => c.allowed && c.enabled);
   let sent = 0;
   for (const c of chats) {
     try {
-      await sendMessage(c.chatId, reminderText(due));
+      for (const m of mesajlar) await sendMessage(c.chatId, m);
       sent++;
     } catch (e) {
       console.error("[belgeler] hatırlatma gönderilemedi:", e instanceof Error ? e.message : e);
@@ -299,6 +284,7 @@ export async function sendReminders(now = new Date()): Promise<number> {
   if (sent > 0) {
     const mark = getDb().prepare("INSERT OR IGNORE INTO belge_hatirlatma (belge_id, anahtar, sent_at) VALUES (?, ?, ?)");
     for (const d of due) for (const a of d.anahtarlar) mark.run(d.belge.id, a, Date.now());
+    markBakimSent(bakim);
   }
   return sent;
 }

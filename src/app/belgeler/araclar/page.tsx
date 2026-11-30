@@ -2,6 +2,6 @@
 
 import { VarlikSayfa } from "@/components/belgeler/varlik-sayfa";
 
-export default function AracBelgeleriPage() {
+export default function SirketAraclariPage() {
   return <VarlikSayfa tur="arac" />;
 }

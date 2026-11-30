@@ -53,7 +53,7 @@ const modules = [
     href: "/belgeler",
     title: "Şirket ve Özlük Belgeleri",
     description:
-      "Şirket, araç ve personel belgeleri tek yerde: dosya yükleme, geçerlilik takibi ve süresi dolmadan Telegram hatırlatması.",
+      "Şirket, araç ve personel belgeleri; şirket araçlarının bakım, km ve yakıt takibi. Süresi dolan belge ve yaklaşan bakım için Telegram hatırlatması.",
     icon: FolderOpen,
   },
 ];

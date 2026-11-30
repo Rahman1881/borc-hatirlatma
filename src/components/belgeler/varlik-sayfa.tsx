@@ -6,20 +6,23 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import type { Varlik } from "@/lib/belgeler";
+import { SINIFLAR, SINIF_AD, type Sinif } from "@/lib/bakim-turleri";
+import { AracDetay, bakimOzeti } from "./arac-detay";
 import { BelgeListe } from "./belge-liste";
-import { Box, Empty, Field, Loading, Modal, PageHeader, Tag, durumOf, useBelgeler } from "./ui";
+import { Box, Empty, Field, Loading, Modal, PageHeader, Tag, durumOf, selectClass, useBelgeler } from "./ui";
 
 const METIN = {
   arac: {
-    baslik: "Araç Belgeleri",
-    aciklama: "Araçların ruhsat, sigorta, muayene, ADR ve diğer belgeleri. Araç seçip belgelerini görün ya da ekleyin.",
+    baslik: "Şirket Araçları",
+    aciklama:
+      "Araçların bakım ve değişim kayıtları (lastik, akü, yağ…), kilometre ve sonraki bakım tahmini, belgeleri ve Yakıt Ofisi alımları. Araç seçip takip edin.",
     ekle: "Araç ekle",
     ad: "Plaka",
     adOrnek: "34 ABC 123",
     not: "Marka / model / açıklama",
     notOrnek: "ör. Mercedes Actros · tanker",
     bos: "Henüz araç eklenmemiş.",
-    sec: "Belgelerini görmek için soldan bir araç seçin.",
+    sec: "Takibini görmek için soldan bir araç seçin.",
   },
   personel: {
     baslik: "Personel Belgeleri",
@@ -40,7 +43,7 @@ export function VarlikSayfa({ tur }: { tur: "arac" | "personel" }) {
   const { data, failed, busy, op, reload } = useBelgeler();
   const [seciliId, setSeciliId] = useState<number | null>(null);
   const [ara, setAra] = useState("");
-  const [form, setForm] = useState<Partial<Varlik> | null>(null);
+  const [form, setForm] = useState<(Partial<Varlik> & { sinif?: Sinif }) | null>(null);
 
   if (!data) return <Loading failed={failed} />;
 
@@ -50,16 +53,18 @@ export function VarlikSayfa({ tur }: { tur: "arac" | "personel" }) {
   const secili = kayitlar.find((v) => v.id === seciliId) ?? null;
   const ozet = (id: number) => {
     const ds = data.belgeler.filter((b) => b.varlik_id === id && b.durum === "gecerli").map((b) => durumOf(b, data.bugun).kod);
-    return { toplam: ds.length, gecti: ds.filter((k) => k === "gecti").length, yakin: ds.filter((k) => k === "yakin").length };
+    const b = bakimOzeti(data.araclar.find((a) => a.varlik_id === id));
+    return { toplam: ds.length, gecti: ds.filter((k) => k === "gecti").length + b.gecti, yakin: ds.filter((k) => k === "yakin").length + b.yakin };
   };
 
   async function kaydet() {
     if (!form) return;
-    const res = await op("varlik", { tur, id: form.id, ad: form.ad ?? "", aciklama: form.aciklama ?? "", aktif: form.aktif !== 0 }, "Kaydedildi.");
-    if (res) {
-      if (!form.id && res.id) setSeciliId(res.id);
-      setForm(null);
-    }
+    const res = await op("varlik", { tur, id: form.id, ad: form.ad ?? "", aciklama: form.aciklama ?? "", aktif: form.aktif !== 0 }, tur === "personel" ? "Kaydedildi." : undefined);
+    if (!res) return;
+    const id = form.id ?? res.id;
+    if (tur === "arac" && id && !(await op("aracAyar", { id, sinif: form.sinif ?? "binek" }, "Kaydedildi."))) return;
+    if (!form.id && res.id) setSeciliId(res.id);
+    setForm(null);
   }
 
   return (
@@ -68,7 +73,7 @@ export function VarlikSayfa({ tur }: { tur: "arac" | "personel" }) {
         title={m.baslik}
         description={m.aciklama}
         action={
-          <Button onClick={() => setForm({ aktif: 1 })}>
+          <Button onClick={() => setForm({ aktif: 1, sinif: "binek" })}>
             <Plus className="h-4 w-4" />
             {m.ekle}
           </Button>
@@ -99,12 +104,12 @@ export function VarlikSayfa({ tur }: { tur: "arac" | "personel" }) {
                       <div className="flex items-center justify-between gap-2">
                         <span className="truncate text-sm font-medium">{v.ad}</span>
                         <span className="flex shrink-0 gap-1">
-                          {o.gecti > 0 && <Tag tone="red">{o.gecti} doldu</Tag>}
+                          {o.gecti > 0 && <Tag tone="red">{o.gecti} {tur === "arac" ? "gecikti" : "doldu"}</Tag>}
                           {o.yakin > 0 && <Tag tone="amber">{o.yakin} yakın</Tag>}
                         </span>
                       </div>
                       <div className="truncate text-xs text-muted-foreground">
-                        {[v.aciklama, `${o.toplam} belge`, !v.aktif && "pasif"].filter(Boolean).join(" · ")}
+                        {[v.aciklama, tur === "personel" && `${o.toplam} belge`, !v.aktif && "pasif"].filter(Boolean).join(" · ")}
                       </div>
                     </button>
                   </li>
@@ -127,7 +132,7 @@ export function VarlikSayfa({ tur }: { tur: "arac" | "personel" }) {
                   {secili.aciklama && <p className="text-sm text-muted-foreground">{secili.aciklama}</p>}
                 </div>
                 <div className="flex gap-1">
-                  <Button size="sm" variant="outline" onClick={() => setForm(secili)}>
+                  <Button size="sm" variant="outline" onClick={() => setForm({ ...secili, sinif: data.araclar.find((a) => a.varlik_id === secili.id)?.sinif })}>
                     <Pencil className="h-3.5 w-3.5" />
                     Düzenle
                   </Button>
@@ -145,14 +150,18 @@ export function VarlikSayfa({ tur }: { tur: "arac" | "personel" }) {
                   </Button>
                 </div>
               </div>
-              <BelgeListe
-                data={data}
-                belgeler={data.belgeler.filter((b) => b.varlik_id === secili.id)}
-                op={op}
-                reload={reload}
-                yeni={{ kapsam: tur, varlikId: secili.id }}
-                bos="Bu kayda henüz belge eklenmemiş."
-              />
+              {tur === "arac" ? (
+                <AracDetay key={secili.id} data={data} arac={secili} op={op} reload={reload} />
+              ) : (
+                <BelgeListe
+                  data={data}
+                  belgeler={data.belgeler.filter((b) => b.varlik_id === secili.id)}
+                  op={op}
+                  reload={reload}
+                  yeni={{ kapsam: tur, varlikId: secili.id }}
+                  bos="Bu kayda henüz belge eklenmemiş."
+                />
+              )}
             </div>
           )}
         </Box>
@@ -167,6 +176,17 @@ export function VarlikSayfa({ tur }: { tur: "arac" | "personel" }) {
             <Field label={m.not}>
               <Input value={form.aciklama ?? ""} maxLength={200} placeholder={m.notOrnek} onChange={(e) => setForm({ ...form, aciklama: e.target.value })} />
             </Field>
+            {tur === "arac" && (
+              <Field label="Araç sınıfı" hint="Bakım aralıkları sınıfa göre gelir (Bakım Aralıkları sayfası).">
+                <select className={selectClass} value={form.sinif ?? "binek"} onChange={(e) => setForm({ ...form, sinif: e.target.value as Sinif })}>
+                  {SINIFLAR.map((s) => (
+                    <option key={s} value={s}>
+                      {SINIF_AD[s]}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            )}
             {form.id && (
               <label className="flex items-center gap-2 text-sm">
                 <input type="checkbox" checked={form.aktif !== 0} onChange={(e) => setForm({ ...form, aktif: e.target.checked ? 1 : 0 })} />

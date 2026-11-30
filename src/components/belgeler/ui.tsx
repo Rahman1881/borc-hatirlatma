@@ -6,6 +6,8 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { cn } from "@/lib/utils";
 import { kalanGun } from "@/lib/belge-turleri";
 import type { Belge, HatirlatmaAyar, Varlik } from "@/lib/belgeler";
+import type { AracVeri } from "@/lib/arac-bakim";
+import type { AralikTablosu, PlanDurum } from "@/lib/bakim-turleri";
 
 // Şirket ve Özlük Belgeleri sayfalarının ortak parçaları.
 
@@ -17,6 +19,9 @@ export type Snapshot = {
   telegram: boolean;
   abone: number;
   bekleyen: { id: number; sahip: string; tur: string; kalan: number }[];
+  araclar: AracVeri[];
+  bakimAraliklari: AralikTablosu;
+  bekleyenBakim: { plaka: string; is: string; durum: PlanDurum; yazi: string }[];
 };
 
 // Modülün verisi + işlem çağrısı. Her işlem güncel veriyi geri getirir.

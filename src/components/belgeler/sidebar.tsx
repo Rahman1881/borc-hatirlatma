@@ -2,15 +2,16 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BellRing, Building2, FolderOpen, LayoutGrid, Truck, Users } from "lucide-react";
+import { BellRing, Building2, FolderOpen, LayoutGrid, Truck, Users, Wrench } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const navItems = [
   { href: "/", label: "Panel Seçimi", exact: true, icon: LayoutGrid },
   { href: "/belgeler", label: "Genel Bakış", exact: true, icon: FolderOpen },
   { href: "/belgeler/sirket", label: "Şirket Belgeleri", icon: Building2 },
-  { href: "/belgeler/araclar", label: "Araç Belgeleri", icon: Truck },
+  { href: "/belgeler/araclar", label: "Şirket Araçları", icon: Truck },
   { href: "/belgeler/personel", label: "Personel Belgeleri", icon: Users },
+  { href: "/belgeler/bakim-araliklari", label: "Bakım Aralıkları", icon: Wrench },
   { href: "/belgeler/ayarlar", label: "Hatırlatma Ayarları", icon: BellRing },
 ];
 
@@ -21,7 +22,7 @@ export default function BelgelerSidebar() {
     <aside className="w-64 border-r bg-card flex flex-col">
       <div className="p-5 border-b">
         <h1 className="text-lg font-bold tracking-tight">Şirket ve Özlük Belgeleri</h1>
-        <p className="text-xs text-muted-foreground mt-0.5">Belgeler ve süre hatırlatmaları</p>
+        <p className="text-xs text-muted-foreground mt-0.5">Belgeler, araç takibi ve hatırlatmalar</p>
       </div>
       <nav className="flex-1 p-3 space-y-1">
         {navItems.map((item) => {
