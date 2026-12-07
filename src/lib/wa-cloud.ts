@@ -111,11 +111,22 @@ export function getStatus(): CloudStatus {
   };
 }
 
+// Bağlı hesabın erişim bilgileri (yalnız sunucu içinde kullanılır, dışarı verilmez).
+export function cloudCreds(): { token: string; wabaId: string; phoneNumberId: string } {
+  const token = getSetting(KEYS.accessToken);
+  const wabaId = getSetting(KEYS.wabaId);
+  const phoneNumberId = getSetting(KEYS.phoneNumberId);
+  if (!token || !wabaId) throw new Error("WhatsApp resmi API henüz bağlanmadı.");
+  return { token, wabaId, phoneNumberId };
+}
+
+export const GRAPH_URL = GRAPH;
+
 // --- Graph API ---
 
-type GraphError = { error?: { message?: string; code?: number } };
+type GraphError = { error?: { message?: string; code?: number; error_user_title?: string; error_user_msg?: string } };
 
-async function graph<T>(
+export async function graph<T>(
   method: "GET" | "POST",
   path: string,
   opts: { token?: string; query?: Record<string, string>; body?: unknown } = {}
@@ -136,7 +147,12 @@ async function graph<T>(
     });
     const data = (await res.json()) as T & GraphError;
     if (!res.ok || data.error) {
-      const err = new Error(data.error?.message || `Meta isteği başarısız (${res.status}).`);
+      // Şablon gibi işlemlerde Meta asıl açıklamayı error_user_msg alanında verir.
+      const e = data.error;
+      const msg = e?.error_user_msg
+        ? `${e.error_user_title ? `${e.error_user_title}: ` : ""}${e.error_user_msg}`
+        : e?.message;
+      const err = new Error(msg || `Meta isteği başarısız (${res.status}).`);
       (err as Error & { code?: number }).code = data.error?.code;
       throw err;
     }
@@ -346,6 +362,9 @@ function makeProcessor(db: ReturnType<typeof getDb>) {
      ON CONFLICT(phone) DO UPDATE SET name = COALESCE(excluded.name, name), updated_at = excluded.updated_at`
   );
   const deleteContact = db.prepare("DELETE FROM wa_cloud_contacts WHERE phone = ?");
+  const updateTemplate = db.prepare(
+    "UPDATE templates SET meta_status = ?, meta_reason = ?, meta_updated_at = datetime('now','localtime') WHERE meta_id = ?"
+  );
 
   const save = (m: Msg, direction: "in" | "out", contact: string, source: string): number => {
     if (!m.id || !contact) return 0;
@@ -386,6 +405,13 @@ function makeProcessor(db: ReturnType<typeof getDb>) {
             stored += save(m, m.from && m.from !== contact ? "out" : "in", contact, "history");
           }
         }
+      }
+    } else if (field === "message_template_status_update") {
+      // Şablon onay durumu (APPROVED, REJECTED, PAUSED…).
+      const id = String(v.message_template_id ?? "");
+      if (id && v.event) {
+        const neden = v.reason && v.reason !== "NONE" ? String(v.reason) : null;
+        updateTemplate.run(String(v.event), neden, id);
       }
     } else if (field === "smb_app_state_sync") {
       for (const s of (v.state_sync as {

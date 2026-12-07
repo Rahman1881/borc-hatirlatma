@@ -505,6 +505,7 @@ function initDb(db: Database.Database) {
   ensureMarketIceColumns(db);
   ensureAracColumns(db);
   ensurePostaColumns(db);
+  ensureTemplateMetaColumns(db);
 
   // Default template
   const templateCount = db.prepare("SELECT COUNT(*) as count FROM templates").get() as { count: number };
@@ -580,6 +581,30 @@ function ensureAracColumns(db: Database.Database): void {
     if (cols.some((c) => c.name === name)) continue;
     try {
       db.exec(`ALTER TABLE belge_varliklar ADD COLUMN ${name} ${type}`);
+    } catch (err) {
+      if (!(err instanceof Error && /duplicate column/i.test(err.message))) throw err;
+    }
+  }
+}
+
+// Mesaj şablonlarının Meta (WhatsApp resmi API) onay bilgileri.
+function ensureTemplateMetaColumns(db: Database.Database): void {
+  const cols = db.prepare("PRAGMA table_info(templates)").all() as { name: string }[];
+  for (const [name, type] of [
+    ["meta_name", "TEXT"], // Meta'daki şablon adı (küçük harf, alt çizgi)
+    ["meta_id", "TEXT"],
+    ["meta_status", "TEXT"], // PENDING | APPROVED | REJECTED | PAUSED | DISABLED ...
+    ["meta_category", "TEXT"], // UTILITY | MARKETING
+    ["meta_reason", "TEXT"], // red gerekçesi
+    ["meta_body", "TEXT"], // Meta'ya gönderilen metin ({{1}} biçiminde)
+    ["meta_source", "TEXT"], // gönderildiği andaki portal metni (değişiklik tespiti)
+    ["meta_keys", "TEXT"], // JSON: {{1}}, {{2}}… sırasıyla portal değişken adları
+    ["meta_header", "INTEGER NOT NULL DEFAULT 0"], // logo başlığı var mı
+    ["meta_updated_at", "TEXT"],
+  ]) {
+    if (cols.some((c) => c.name === name)) continue;
+    try {
+      db.exec(`ALTER TABLE templates ADD COLUMN ${name} ${type}`);
     } catch (err) {
       if (!(err instanceof Error && /duplicate column/i.test(err.message))) throw err;
     }

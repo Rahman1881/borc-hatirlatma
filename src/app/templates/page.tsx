@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
+import { MetaTemplateApproval, useMetaTemplates } from "@/components/MetaTemplateApproval";
 
 interface Template {
   id: number;
@@ -22,6 +23,7 @@ export default function TemplatesPage() {
   const [editingId, setEditingId] = useState<number | null>(null);
   const [excelColumns, setExcelColumns] = useState<string[]>([]);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const meta = useMetaTemplates();
 
   const fetchTemplates = () => {
     fetch("/api/templates")
@@ -67,6 +69,7 @@ export default function TemplatesPage() {
       setBody("");
       setEditingId(null);
       fetchTemplates();
+      void meta.istek();
     }
   };
 
@@ -119,6 +122,18 @@ export default function TemplatesPage() {
           WhatsApp mesajlarınız için şablonlar oluşturun ve yönetin
         </p>
       </div>
+
+      {meta.data?.connected && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/40 p-3 text-sm">
+          <p className="text-muted-foreground">
+            WhatsApp resmi API&apos;de müşteriye ilk mesaj yalnız Meta&apos;nın onayladığı şablonla gönderilebilir. Her şablonun
+            altından Meta onayına gönderin; onay genelde dakikalar, bazen birkaç saat sürer.
+          </p>
+          <Button variant="outline" size="sm" disabled={meta.busy} onClick={() => void meta.istek({ action: "yenile" }, "Durumlar güncellendi.")}>
+            Meta durumlarını yenile
+          </Button>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Form */}
@@ -241,6 +256,19 @@ export default function TemplatesPage() {
                 <p className="text-xs text-muted-foreground mt-2">
                   {t.created_at}
                 </p>
+                {meta.data?.connected &&
+                  (() => {
+                    const mt = meta.data.templates.find((x) => x.id === t.id);
+                    return mt ? (
+                      <MetaTemplateApproval
+                        key={`${mt.id}-${mt.status}-${mt.updatedAt}`}
+                        t={mt}
+                        hasLogo={meta.data.hasLogo}
+                        busy={meta.busy}
+                        istek={meta.istek}
+                      />
+                    ) : null;
+                  })()}
               </CardContent>
             </Card>
           ))}
