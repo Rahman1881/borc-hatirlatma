@@ -333,6 +333,27 @@ export default function WhatsAppCloudCard() {
                   Kurulumu tamamla (webhook aboneliği + geçmiş aktarımı)
                 </Button>
               )}
+              {returnError && (
+                <p className="mt-2 rounded-md border border-destructive/40 bg-destructive/5 p-2 text-destructive">
+                  Yeniden bağlantı tamamlanamadı (eski bağlantı bilgileri yerinde duruyor): {returnError}
+                </p>
+              )}
+              {/* Meta numarayı düşürdüyse (teşhiste DISCONNECTED) Facebook penceresiyle baştan bağlanır.
+                  Başarılı olursa yeni hesap ve numara bilgileri eskilerinin yerine yazılır. */}
+              <details className="mt-3 rounded-md border bg-background p-3">
+                <summary className="cursor-pointer font-medium">Yeniden bağla (Facebook penceresiyle)</summary>
+                <div className="mt-3 space-y-2">
+                  <p className="text-xs text-muted-foreground">
+                    Yalnızca &quot;Numara durumunu kontrol et&quot; sonucunda numara DISCONNECTED görünüyorsa kullanın.
+                    Önce telefondaki WhatsApp Business&apos;ta İşletme Platformu bağlantısını kesin. Facebook sayfasında
+                    işletme seçilirken yeni işletme portföyü oluşturun. Bağlantı tamamlanınca webhook aboneliği ve
+                    geçmiş aktarımı kendiliğinden yapılır.
+                  </p>
+                  <Button variant="outline" onClick={connect} disabled={busy || !status.hasAppSecret}>
+                    {busy ? "Bağlanıyor…" : "Facebook ile yeniden bağla"}
+                  </Button>
+                </div>
+              </details>
             </div>
           ) : (
             <>
