@@ -309,7 +309,8 @@ export function verifySignature(rawBody: string, header: string | null): boolean
   return crypto.timingSafeEqual(Buffer.from(given, "hex"), Buffer.from(expected, "hex"));
 }
 
-const WEBHOOK_LOG_LIMIT = 500;
+// Geçmiş aktarımı yüzlerce bildirim halinde gelir; ham kayıt yedek olarak bir süre korunur.
+const WEBHOOK_LOG_LIMIT = 20000;
 
 type Msg = {
   id?: string;
@@ -329,12 +330,10 @@ function bodyOf(m: Msg): string {
   return m.type ? `[${m.type}]` : "";
 }
 
-// Gelen webhook'u ham haliyle kaydeder (yeni alanları sonradan inceleyebilmek için) ve
-// tanıdığı mesajları wa_cloud_messages'a yazar. Aynı mesaj (wamid) geçmiş aktarımında
-// tekrar gelebildiği için kayıtlar idempotent.
-export function handleWebhook(payload: unknown): { stored: number } {
-  const db = getDb();
-  const insertLog = db.prepare("INSERT INTO wa_cloud_webhook_log (field, payload) VALUES (?, ?)");
+// Bilinen alanlardaki mesajları ve kişileri wa_cloud_messages / wa_cloud_contacts'a yazar.
+// Aynı mesaj (wamid) geçmiş aktarımında tekrar gelebildiği için kayıtlar idempotent; bu
+// yüzden ham kayıtlardan yeniden işlemek de güvenli.
+function makeProcessor(db: ReturnType<typeof getDb>) {
   const insertMsg = db.prepare(
     `INSERT INTO wa_cloud_messages (wamid, direction, contact, ts, type, body, source)
      VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -348,60 +347,80 @@ export function handleWebhook(payload: unknown): { stored: number } {
   );
   const deleteContact = db.prepare("DELETE FROM wa_cloud_contacts WHERE phone = ?");
 
-  let stored = 0;
-  const save = (m: Msg, direction: "in" | "out", contact: string, source: string) => {
-    if (!m.id || !contact) return;
+  const save = (m: Msg, direction: "in" | "out", contact: string, source: string): number => {
+    if (!m.id || !contact) return 0;
     // Tepkiler ve medya yer tutucuları kaydedilmez (medya sonra aynı id ile tekrar gelir).
-    if (m.type === "reaction" || m.type === "media_placeholder") return;
+    if (m.type === "reaction" || m.type === "media_placeholder") return 0;
     const ts = Number(m.timestamp) || Math.floor(Date.now() / 1000);
-    const r = insertMsg.run(m.id, direction, contact, ts, m.type ?? "", bodyOf(m), source);
-    stored += r.changes;
+    return insertMsg.run(m.id, direction, contact, ts, m.type ?? "", bodyOf(m), source).changes;
   };
+
+  const contacts = (v: Record<string, unknown>) => {
+    for (const c of (v.contacts as { wa_id?: string; profile?: { name?: string } }[]) ?? []) {
+      if (c.wa_id) upsertContact.run(c.wa_id, c.profile?.name ?? null);
+    }
+  };
+
+  return (field: string, v: Record<string, unknown>): number => {
+    let stored = 0;
+    if (field === "messages") {
+      contacts(v);
+      for (const m of (v.messages as Msg[]) ?? []) stored += save(m, "in", m.from ?? "", "webhook");
+      for (const s of (v.statuses as { id?: string; status?: string }[]) ?? []) {
+        if (s.id && s.status) updateStatus.run(s.status, s.id);
+      }
+    } else if (field === "smb_message_echoes") {
+      // Personelin telefondaki uygulamadan yazdığı mesajlar.
+      for (const m of (v.message_echoes as Msg[]) ?? []) stored += save(m, "out", m.to ?? "", "echo");
+    } else if (field === "history") {
+      // Meta geçmişi iki biçimde gönderebiliyor: sohbetlere bölünmüş (history[].threads) ya da
+      // canlı bildirimlerdeki gibi düz liste (messages = gelen, message_echoes = giden).
+      contacts(v);
+      for (const m of (v.messages as Msg[]) ?? []) stored += save(m, "in", m.from ?? "", "history");
+      for (const m of (v.message_echoes as Msg[]) ?? []) stored += save(m, "out", m.to ?? "", "history");
+      for (const h of (v.history as { threads?: { id?: string; messages?: Msg[] }[] }[]) ?? []) {
+        for (const t of h.threads ?? []) {
+          // Sohbet id'si müşterinin numarası. Gönderen o değilse giden.
+          for (const m of t.messages ?? []) {
+            const contact = t.id ?? "";
+            stored += save(m, m.from && m.from !== contact ? "out" : "in", contact, "history");
+          }
+        }
+      }
+    } else if (field === "smb_app_state_sync") {
+      for (const s of (v.state_sync as {
+        type?: string;
+        action?: string;
+        contact?: { phone_number?: string; full_name?: string; first_name?: string };
+      }[]) ?? []) {
+        const phone = s.contact?.phone_number?.replace(/\D/g, "");
+        if (s.type !== "contact" || !phone) continue;
+        if (s.action === "remove") deleteContact.run(phone);
+        else upsertContact.run(phone, s.contact?.full_name || s.contact?.first_name || null);
+      }
+    }
+    return stored;
+  };
+}
+
+// Gelen webhook'u ham haliyle kaydeder (yeni alanları sonradan inceleyebilmek için) ve
+// tanıdığı mesajları wa_cloud_messages'a yazar.
+export function handleWebhook(payload: unknown): { stored: number } {
+  const db = getDb();
+  const insertLog = db.prepare("INSERT INTO wa_cloud_webhook_log (field, payload) VALUES (?, ?)");
+  const processChange = makeProcessor(db);
 
   const p = payload as {
     entry?: { changes?: { field?: string; value?: Record<string, unknown> }[] }[];
   };
 
+  let stored = 0;
   db.transaction(() => {
     for (const entry of p.entry ?? []) {
       for (const change of entry.changes ?? []) {
         const field = change.field ?? "";
-        const v = change.value ?? {};
         insertLog.run(field, JSON.stringify(change));
-
-        if (field === "messages") {
-          for (const c of (v.contacts as { wa_id?: string; profile?: { name?: string } }[]) ?? []) {
-            if (c.wa_id) upsertContact.run(c.wa_id, c.profile?.name ?? null);
-          }
-          for (const m of (v.messages as Msg[]) ?? []) save(m, "in", m.from ?? "", "webhook");
-          for (const s of (v.statuses as { id?: string; status?: string }[]) ?? []) {
-            if (s.id && s.status) updateStatus.run(s.status, s.id);
-          }
-        } else if (field === "smb_message_echoes") {
-          // Personelin telefondaki uygulamadan yazdığı mesajlar.
-          for (const m of (v.message_echoes as Msg[]) ?? []) save(m, "out", m.to ?? "", "echo");
-        } else if (field === "history") {
-          for (const h of (v.history as { threads?: { id?: string; messages?: Msg[] }[] }[]) ?? []) {
-            for (const t of h.threads ?? []) {
-              // Geçmişte "to" yok; sohbet id'si müşterinin numarası. Gönderen o değilse giden.
-              for (const m of t.messages ?? []) {
-                const contact = t.id ?? "";
-                save(m, m.from && m.from !== contact ? "out" : "in", contact, "history");
-              }
-            }
-          }
-        } else if (field === "smb_app_state_sync") {
-          for (const s of (v.state_sync as {
-            type?: string;
-            action?: string;
-            contact?: { phone_number?: string; full_name?: string; first_name?: string };
-          }[]) ?? []) {
-            const phone = s.contact?.phone_number?.replace(/\D/g, "");
-            if (s.type !== "contact" || !phone) continue;
-            if (s.action === "remove") deleteContact.run(phone);
-            else upsertContact.run(phone, s.contact?.full_name || s.contact?.first_name || null);
-          }
-        }
+        stored += processChange(field, change.value ?? {});
       }
     }
     // Ham kayıtlar sınırsız büyümesin.
@@ -413,4 +432,28 @@ export function handleWebhook(payload: unknown): { stored: number } {
   })();
 
   return { stored };
+}
+
+// Ham webhook kayıtlarını yeniden işler: daha önce tanınmayan biçimde gelip yalnız ham
+// kayıtta kalan mesajları (ör. düz listeli geçmiş aktarımı) tabloya alır. Tekrar çalışması zararsız.
+export function reprocessWebhookLog(): { stored: number; rows: number } {
+  const db = getDb();
+  const processChange = makeProcessor(db);
+  const rows = db
+    .prepare(
+      "SELECT field, payload FROM wa_cloud_webhook_log WHERE field IN ('messages','smb_message_echoes','history','smb_app_state_sync') ORDER BY id"
+    )
+    .all() as { field: string; payload: string }[];
+  let stored = 0;
+  db.transaction(() => {
+    for (const r of rows) {
+      try {
+        const change = JSON.parse(r.payload) as { value?: Record<string, unknown> };
+        stored += processChange(r.field, change.value ?? {});
+      } catch {
+        // Bozuk ham kayıt atlanır.
+      }
+    }
+  })();
+  return { stored, rows: rows.length };
 }

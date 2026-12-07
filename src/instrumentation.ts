@@ -3,6 +3,14 @@ export async function register() {
   // Arka plan işleri yalnız Node çalışma ortamında ve canlıda başlasın; geliştirme
   // ortamında her açılışta Chrome başlatmayalım, Google'a tarama isteği atmayalım.
   if (process.env.NEXT_RUNTIME !== "nodejs" || process.env.NODE_ENV !== "production") return;
+  // WhatsApp resmi API: ham webhook kayıtlarında kalmış mesajları tabloya alır (tekrar zararsız).
+  try {
+    const { reprocessWebhookLog } = await import("@/lib/wa-cloud");
+    const r = reprocessWebhookLog();
+    if (r.stored > 0) console.log(`[whatsapp-cloud] ham kayıtlardan ${r.stored} mesaj alındı (${r.rows} kayıt tarandı)`);
+  } catch (err) {
+    console.error("[whatsapp-cloud] ham kayıt işleme hatası:", err);
+  }
   const { autoStartWhatsApp } = await import("@/lib/whatsapp");
   autoStartWhatsApp();
   // Müşteri Bulucu → Yeni İşletmeler: haftalık otomatik tarama.
